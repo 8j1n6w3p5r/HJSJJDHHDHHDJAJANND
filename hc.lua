@@ -777,32 +777,40 @@ local function scanRoom(room)
     return esp
 end
 
--- chờ phòng load đầy đủ (số descendant không đổi ~1s) rồi mới quét
+-- quét NGAY rồi quét lại mỗi khi phòng load thêm (không chờ load xong mới hiện)
 local function watchRoom(room)
     if espBusy[room] then
         return
     end
     espBusy[room] = true
     task.spawn(function()
-        local lastCount, stable, esp = -1, 0, nil
-        for _ = 1, 40 do -- tối đa ~20s
-            task.wait(0.5)
-            if not room.Parent then
-                return
-            end
+        local lastCount, started = -1, tick()
+        while room.Parent do
             local count = #room:GetDescendants()
-            stable = (count == lastCount) and stable + 1 or 0
-            lastCount = count
-            if stable >= 2 then
-                esp = scanRoom(room)
-                if esp.i and esp.o then
-                    break
+            if count ~= lastCount then
+                local ok, esp = pcall(scanRoom, room)
+                if ok then
+                    espCache[room], lastCount = esp, count
                 end
             end
+            task.wait(tick() - started < 20 and 0.3 or 2)
         end
-        espCache[room] = esp or scanRoom(room)
     end)
 end
+
+-- có model phòng nào trong CurrentRooms là quét luôn
+task.spawn(function()
+    local currentRooms = workspace:WaitForChild("CurrentRooms")
+    local function add(room)
+        if room:IsA("Model") then
+            watchRoom(room)
+        end
+    end
+    currentRooms.ChildAdded:Connect(add)
+    for _, room in ipairs(currentRooms:GetChildren()) do
+        add(room)
+    end
+end)
 
 -- dữ liệu cho bản đồ: phòng, vị trí + hướng nhìn, các model đang di chuyển ngoài phòng
 local function mapData()
@@ -825,8 +833,15 @@ local function mapData()
         r = {},
         e = {},
     }
-        for _, room in ipairs(workspace.CurrentRooms:GetChildren()) do
-        if room:IsA("Model") and #data.r < 6 then
+        -- phòng gần phòng đang đứng được gửi trước
+    local here = players.LocalPlayer:GetAttribute("CurrentRoom")
+        or game:GetService("ReplicatedStorage").GameData.LatestRoom.Value
+    local rooms = workspace.CurrentRooms:GetChildren()
+    table.sort(rooms, function(x, y)
+        return math.abs((tonumber(x.Name) or 0) - here) < math.abs((tonumber(y.Name) or 0) - here)
+    end)
+    for _, room in ipairs(rooms) do
+        if room:IsA("Model") then
             local cf, size = room:GetBoundingBox()
             local _, yaw = cf:ToEulerAnglesYXZ()
             local entry = {round(cf.X), round(cf.Z), round(size.X), round(size.Z), round(yaw)}
@@ -911,6 +926,7 @@ task.spawn(function()
     local connect = (WebSocket and WebSocket.connect) or (syn and syn.websocket and syn.websocket.connect)
     local me = game:GetService("Players").LocalPlayer
     local socket, watching, lastSent, lastAt, retryAt = nil, false, nil, 0, 0
+    local lastRooms = 0
 
     while SHARE_STATUS do
         local query = "room=" .. game.JobId .. "&user=" .. me.Name
@@ -934,26 +950,30 @@ task.spawn(function()
         if ok and data then
             local json = HttpService:JSONEncode(data)
             if socket then
-                local changed = json ~= lastSent and (watching or tick() - lastAt > 1)
+                local changed = json ~= lastSent and (watching or #data.r ~= lastRooms or tick() - lastAt > 1)
                 if changed or tick() - lastAt > 5 then
                     if pcall(function() socket:Send(json) end) then
-                        lastSent, lastAt = json, tick()
+                        lastSent, lastAt, lastRooms = json, tick(), #data.r
                     else
                         socket, watching = nil, false
                     end
                 end
-            elseif json ~= lastSent or not watching then
+            elseif (json ~= lastSent and watching) or #data.r ~= lastRooms or tick() - lastAt > 1 then
                 pcall(function()
-                    local url = WEB_URL .. "/pos?" .. query
-                        .. "&map=" .. HttpService:UrlEncode(json)
-                    if not watching then
-                        url = url .. "&wait=1" -- chờ tới khi admin mở map
+                    local encoded = HttpService:UrlEncode(json)
+                    if #encoded > 14000 then -- URL quá dài thì HTTP bỏ bớt tường, vẫn giữ đủ phòng
+                        for _, entry in ipairs(data.r) do
+                            if entry[6] then
+                                entry[6] = {w = entry[6].w, i = entry[6].i, o = entry[6].o}
+                            end
+                        end
+                        encoded = HttpService:UrlEncode(HttpService:JSONEncode(data))
                     end
-                    watching = game:HttpGet(url) == "1"
-                    lastSent = json
+                    watching = game:HttpGet(WEB_URL .. "/pos?" .. query .. "&map=" .. encoded) == "1"
+                    lastSent, lastAt, lastRooms = json, tick(), #data.r
                 end)
             end
         end
-        task.wait(watching and 0.1 or 0.5)
+        task.wait(watching and 0.1 or 0.2)
     end
 end)
