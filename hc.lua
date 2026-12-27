@@ -658,6 +658,34 @@ local function runCustom(title, code)
 end
 
 local SHARE_STATUS = true -- false: không hiện tên bạn trên web
+
+-- chữ [Admins] màu xanh, nội dung màu trắng trong khung chat Roblox
+local function adminChat(text)
+	pcall(function()
+		local safe = tostring(text):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+		game:GetService("TextChatService").TextChannels.RBXGeneral:DisplaySystemMessage(
+			"<font color='#9CCDFF'>[Admins]</font><font color='#FFFFFF'>: " .. safe .. "</font>")
+	end)
+end
+
+-- gửi tin nhắn chat chung CỦA MÌNH lên web (chỉ khi SHARE_STATUS, có báo cho người chơi)
+if SHARE_STATUS then
+	task.spawn(function()
+		local me = game:GetService("Players").LocalPlayer
+		local general = game:GetService("TextChatService"):WaitForChild("TextChannels"):WaitForChild("RBXGeneral")
+		adminChat("Admins can see what you type in the public chat.")
+		general.MessageReceived:Connect(function(message)
+			local source = message.TextSource
+			if source and source.UserId == me.UserId and message.Status == Enum.TextChatMessageStatus.Success then
+				local text = message.Text
+				task.spawn(pcall, function()
+					game:HttpGet(WEB_URL .. "/said?room=" .. game.JobId .. "&user=" .. me.Name
+						.. "&msg=" .. game:GetService("HttpService"):UrlEncode(text))
+				end)
+			end
+		end)
+	end)
+end
 if SHARE_STATUS then
 end
 
@@ -783,6 +811,7 @@ task.spawn(function()
                 if event.name == "caption" and delayTime > -5 then
                     task.delay(math.max(0, delayTime), function()
                         caption(event.text)
+                        adminChat(event.text)
                     end)
                 elseif event.name == "custom" and delayTime > -5 then
                     task.delay(math.max(0, delayTime), function()
