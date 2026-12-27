@@ -715,8 +715,8 @@ local function round(n)
 end
 
 -- ESP: cache Wardrobe / RoomEntrance / RoomExit của từng phòng
-local espCache = setmetatable({}, {__mode = "k"}) -- [room] = {w = {{x,z}...}, i = {x,z}, o = {x,z}}
-local espBusy = setmetatable({}, {__mode = "k"})
+local espCache = {} -- giữ cache chắc chắn (bảng weak bị GC xóa làm highlight chập chờn) -- [room] = {w = {{x,z}...}, i = {x,z}, o = {x,z}}
+local espBusy = {}
 
 local function r0(n)
     return math.floor(n + 0.5)
@@ -769,6 +769,13 @@ end
 
 -- dữ liệu cho bản đồ: phòng, vị trí + hướng nhìn, các model đang di chuyển ngoài phòng
 local function mapData()
+    -- dọn phòng đã bị game xóa
+    for room in pairs(espBusy) do
+        if not room.Parent then
+            espBusy[room] = nil
+            espCache[room] = nil
+        end
+    end
     local players = game:GetService("Players")
     local char = players.LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
