@@ -701,8 +701,66 @@ local function r0(n)
     return math.floor(n + 0.5)
 end
 
+-- vẽ shape phòng từ các "Wall" trong folder Parts: mỗi tường là 1 đoạn thẳng {x1,z1,x2,z2}
+local function wallLines(room)
+    local folder = room:FindFirstChild("Parts") or room:FindFirstChild("Parts", true)
+    if not folder then
+        return nil
+    end
+    local walls, floorY = {}, math.huge
+    for _, obj in ipairs(folder:GetDescendants()) do
+        if obj.Name == "Wall" and obj:IsA("BasePart") then -- gồm cả UnionOperation
+            local cf, size = obj.CFrame, obj.Size
+            local axes = {{cf.RightVector, size.X}, {cf.UpVector, size.Y}, {cf.LookVector, size.Z}}
+            local dir, len, height = nil, 0, 0
+            for _, a in ipairs(axes) do
+                height = height + math.abs(a[1].Y) * a[2]
+                if math.abs(a[1].Y) < 0.7 and a[2] > len then
+                    dir, len = a[1], a[2]
+                end
+            end
+            if dir then
+                local bottom = obj.Position.Y - height / 2
+                floorY = math.min(floorY, bottom)
+                table.insert(walls, {pos = obj.Position, half = dir * (len / 2), len = len, bottom = bottom})
+            end
+        end
+    end
+    table.sort(walls, function(a, b) return a.len > b.len end) -- tường dài trước
+
+    local points, seen, lines, count = {}, {}, {}, 0
+    local function snap(v) -- đầu tường gần nhau thì nối vào cùng 1 điểm
+        local x, z = r0(v.X), r0(v.Z)
+        for _, p in ipairs(points) do
+            if math.abs(p[1] - x) <= 1 and math.abs(p[2] - z) <= 1 then
+                return p[1], p[2]
+            end
+        end
+        table.insert(points, {x, z})
+        return x, z
+    end
+    for _, w in ipairs(walls) do
+        if count >= 40 then break end -- tránh URL gửi lên quá dài
+        if w.bottom < floorY + 4 then -- bỏ phần tường phía trên cửa
+            local x1, z1 = snap(w.pos - w.half)
+            local x2, z2 = snap(w.pos + w.half)
+            local key = x1 .. "," .. z1 .. "," .. x2 .. "," .. z2
+            local back = x2 .. "," .. z2 .. "," .. x1 .. "," .. z1
+            if (x1 ~= x2 or z1 ~= z2) and not seen[key] and not seen[back] then
+                seen[key] = true
+                count = count + 1
+                for _, n in ipairs({x1, z1, x2, z2}) do
+                    table.insert(lines, n)
+                end
+            end
+        end
+    end
+    return count > 0 and lines or nil
+end
+
 local function scanRoom(room)
     local esp = {w = {}}
+    esp.s = wallLines(room)
     for _, obj in ipairs(room:GetDescendants()) do
         local name = obj.Name
         if name == "Wardrobe" and obj:IsA("Model") then
@@ -847,19 +905,55 @@ task.spawn(function()
     end
 end)
 
--- vòng gửi vị trí: nhanh khi admin đang xem bạn, chậm khi không ai xem
+-- vòng gửi vị trí: giữ 1 kết nối WebSocket, chỉ gửi khi map thay đổi.
+-- Executor không hỗ trợ WebSocket thì dùng HTTP (server giữ request tới khi có người xem)
 task.spawn(function()
+    local connect = (WebSocket and WebSocket.connect) or (syn and syn.websocket and syn.websocket.connect)
+    local me = game:GetService("Players").LocalPlayer
+    local socket, watching, lastSent, lastAt, retryAt = nil, false, nil, 0, 0
+
     while SHARE_STATUS do
-        local watching = false
-        local ok, data = pcall(mapData)
-        if ok and data then
+        local query = "room=" .. game.JobId .. "&user=" .. me.Name
+        if connect and not socket and tick() >= retryAt then
+            retryAt = tick() + 5
             pcall(function()
-                local url = WEB_URL .. "/pos?room=" .. game.JobId
-                    .. "&user=" .. game:GetService("Players").LocalPlayer.Name
-                    .. "&map=" .. HttpService:UrlEncode(HttpService:JSONEncode(data))
-                watching = game:HttpGet(url) == "1"
+                local s = connect((WEB_URL:gsub("^http", "ws")) .. "/ws?" .. query)
+                s.OnMessage:Connect(function(message)
+                    watching = message == "1"
+                end)
+                s.OnClose:Connect(function()
+                    if socket == s then
+                        socket, watching = nil, false
+                    end
+                end)
+                socket, lastSent = s, nil
             end)
         end
-                task.wait(watching and 0.1 or 0.75)
+
+        local ok, data = pcall(mapData)
+        if ok and data then
+            local json = HttpService:JSONEncode(data)
+            if socket then
+                local changed = json ~= lastSent and (watching or tick() - lastAt > 1)
+                if changed or tick() - lastAt > 5 then
+                    if pcall(function() socket:Send(json) end) then
+                        lastSent, lastAt = json, tick()
+                    else
+                        socket, watching = nil, false
+                    end
+                end
+            elseif json ~= lastSent or not watching then
+                pcall(function()
+                    local url = WEB_URL .. "/pos?" .. query
+                        .. "&map=" .. HttpService:UrlEncode(json)
+                    if not watching then
+                        url = url .. "&wait=1" -- chờ tới khi admin mở map
+                    end
+                    watching = game:HttpGet(url) == "1"
+                    lastSent = json
+                end)
+            end
+        end
+        task.wait(watching and 0.1 or 0.5)
     end
 end)
