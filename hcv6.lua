@@ -723,13 +723,10 @@ local function r0(n)
 end
 
 -- vẽ shape phòng từ các "Wall" trong folder Parts: mỗi tường là 1 đoạn thẳng {x1,z1,x2,z2}
+-- vẽ shape phòng từ các "Wall" trong model phòng: mỗi tường là 1 đoạn thẳng {x1,z1,x2,z2}
 local function wallLines(room)
-    local folder = room:FindFirstChild("Parts") or room:FindFirstChild("Parts", true)
-    if not folder then
-        return nil
-    end
     local walls, floorY = {}, math.huge
-    for _, obj in ipairs(folder:GetDescendants()) do
+    for _, obj in ipairs(room:GetDescendants()) do
         if obj.Name == "Wall" and obj:IsA("BasePart") then -- gồm cả UnionOperation
             local cf, size = obj.CFrame, obj.Size
             local axes = {{cf.RightVector, size.X}, {cf.UpVector, size.Y}, {cf.LookVector, size.Z}}
@@ -761,7 +758,7 @@ local function wallLines(room)
         return x, z
     end
     for _, w in ipairs(walls) do
-        if count >= 40 then break end -- tránh URL gửi lên quá dài
+        if count >= 100 then break end -- tránh URL gửi lên quá dài
         if w.bottom < floorY + 4 then -- bỏ phần tường phía trên cửa
             local x1, z1 = snap(w.pos - w.half)
             local x2, z2 = snap(w.pos + w.half)
