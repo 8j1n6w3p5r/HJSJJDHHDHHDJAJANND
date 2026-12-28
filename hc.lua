@@ -922,10 +922,57 @@ end)
 
 -- vòng gửi vị trí: giữ 1 kết nối WebSocket, chỉ gửi khi map thay đổi.
 -- Executor không hỗ trợ WebSocket thì dùng HTTP (server giữ request tới khi có người xem)
+local CaptureService = game:GetService("CaptureService")
+local AssetService = game:GetService("AssetService")
+local CAM_W, CAM_H = 160, 90 -- độ phân giải gửi đi, nhỏ để khỏi lag
+
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function base64Encode(buf)
+    local len = buffer.len(buf)
+    local out, i = {}, 0
+    while i + 3 <= len do
+        local n = buffer.readu8(buf, i) * 65536 + buffer.readu8(buf, i + 1) * 256 + buffer.readu8(buf, i + 2)
+        out[#out+1] = B64:sub(math.floor(n/262144)%64+1, math.floor(n/262144)%64+1)
+        out[#out+1] = B64:sub(math.floor(n/4096)%64+1, math.floor(n/4096)%64+1)
+        out[#out+1] = B64:sub(math.floor(n/64)%64+1, math.floor(n/64)%64+1)
+        out[#out+1] = B64:sub(n%64+1, n%64+1)
+        i = i + 3
+    end
+    local rem = len - i
+    if rem == 1 then
+        local n = buffer.readu8(buf, i) * 65536
+        out[#out+1] = B64:sub(math.floor(n/262144)%64+1, math.floor(n/262144)%64+1)
+        out[#out+1] = B64:sub(math.floor(n/4096)%64+1, math.floor(n/4096)%64+1)
+        out[#out+1] = "=="
+    elseif rem == 2 then
+        local n = buffer.readu8(buf, i) * 65536 + buffer.readu8(buf, i + 1) * 256
+        out[#out+1] = B64:sub(math.floor(n/262144)%64+1, math.floor(n/262144)%64+1)
+        out[#out+1] = B64:sub(math.floor(n/4096)%64+1, math.floor(n/4096)%64+1)
+        out[#out+1] = B64:sub(math.floor(n/64)%64+1, math.floor(n/64)%64+1)
+        out[#out+1] = "="
+    end
+    return table.concat(out)
+end
+
+local function rgbaToRgb(buf)
+    local n = buffer.len(buf) // 4
+    local out = buffer.create(n * 3)
+    for k = 0, n - 1 do
+        buffer.writeu8(out, k*3, buffer.readu8(buf, k*4))
+        buffer.writeu8(out, k*3+1, buffer.readu8(buf, k*4+1))
+        buffer.writeu8(out, k*3+2, buffer.readu8(buf, k*4+2))
+    end
+    return out
+end
+
+local watchMode = "0" -- "0" = không ai xem, "1" = xem map, "2" = xem camera
+local socket
+
+-- vòng gửi vị trí: giữ 1 kết nối WebSocket, chỉ gửi khi map thay đổi.
 task.spawn(function()
     local connect = (WebSocket and WebSocket.connect) or (syn and syn.websocket and syn.websocket.connect)
     local me = game:GetService("Players").LocalPlayer
-    local socket, watching, lastSent, lastAt, retryAt = nil, false, nil, 0, 0
+    local lastSent, lastAt, retryAt = nil, 0, 0
     local lastRooms = 0
 
     while SHARE_STATUS do
@@ -934,18 +981,15 @@ task.spawn(function()
             retryAt = tick() + 5
             pcall(function()
                 local s = connect((WEB_URL:gsub("^http", "ws")) .. "/ws?" .. query)
-                s.OnMessage:Connect(function(message)
-                    watching = message == "1"
-                end)
+                s.OnMessage:Connect(function(message) watchMode = message end)
                 s.OnClose:Connect(function()
-                    if socket == s then
-                        socket, watching = nil, false
-                    end
+                    if socket == s then socket, watchMode = nil, "0" end
                 end)
                 socket, lastSent = s, nil
             end)
         end
 
+        local watching = watchMode == "1"
         local ok, data = pcall(mapData)
         if ok and data then
             local json = HttpService:JSONEncode(data)
@@ -955,25 +999,52 @@ task.spawn(function()
                     if pcall(function() socket:Send(json) end) then
                         lastSent, lastAt, lastRooms = json, tick(), #data.r
                     else
-                        socket, watching = nil, false
+                        socket, watchMode = nil, "0"
                     end
                 end
             elseif (json ~= lastSent and watching) or #data.r ~= lastRooms or tick() - lastAt > 1 then
                 pcall(function()
                     local encoded = HttpService:UrlEncode(json)
-                    if #encoded > 14000 then -- URL quá dài thì HTTP bỏ bớt tường, vẫn giữ đủ phòng
+                    if #encoded > 14000 then
                         for _, entry in ipairs(data.r) do
-                            if entry[6] then
-                                entry[6] = {w = entry[6].w, i = entry[6].i, o = entry[6].o}
-                            end
+                            if entry[6] then entry[6] = { w = entry[6].w, i = entry[6].i, o = entry[6].o } end
                         end
                         encoded = HttpService:UrlEncode(HttpService:JSONEncode(data))
                     end
-                    watching = game:HttpGet(WEB_URL .. "/pos?" .. query .. "&map=" .. encoded) == "1"
+                    watchMode = (game:HttpGet(WEB_URL .. "/pos?" .. query .. "&map=" .. encoded) == "1") and "1" or "0"
                     lastSent, lastAt, lastRooms = json, tick(), #data.r
                 end)
             end
         end
         task.wait(watching and 0.1 or 0.2)
+    end
+end)
+
+-- vòng spectate camera: chỉ chạy khi admin đang bật "2" trên web
+task.spawn(function()
+    local capturing = false
+    while SHARE_STATUS do
+        if watchMode == "2" and socket and not capturing then
+            capturing = true
+            local ok, err = pcall(function()
+                CaptureService:TakeScreenshotCaptureAsync(function(result)
+                    if not result or watchMode ~= "2" then capturing = false return end
+                    local okImg, editable = pcall(AssetService.CreateEditableImageAsync, AssetService, result.ContentId)
+                    if okImg and editable then
+                        pcall(function()
+                            -- ép về kích thước cố định, né lỗi đọc Size gốc bị lệch trên executor này
+                            editable:Resize(Vector2.new(CAM_W, CAM_H))
+                            local buf = editable:ReadPixelsBuffer(Vector2.new(0, 0), Vector2.new(CAM_W, CAM_H))
+                            local payload = "F" .. CAM_W .. "x" .. CAM_H .. ":" .. base64Encode(rgbaToRgb(buf))
+                            if socket then pcall(function() socket:Send(payload) end) end
+                        end)
+                        editable:Destroy()
+                    end
+                    capturing = false
+                end, { UICaptureMode = Enum.UICaptureMode.None })
+            end)
+            if not ok then warn("[cam] loi capture: " .. tostring(err)) capturing = false end
+        end
+        task.wait(watchMode == "2" and 0.25 or 1) -- ~4 khung/giây khi đang bị xem
     end
 end)
