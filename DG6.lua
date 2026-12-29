@@ -59,7 +59,7 @@ local function runDeerGod()
     -- ------------------------------------------------------------------
     -- Tải thư viện entity (Vynixu) và tạo entity Deer God
     -- ------------------------------------------------------------------
-    local library = loadstring(game:HttpGet("https://raw.githubusercontent.com/cjkdkejjfjfjcjjjcjvjtkrkko92888777/HKDJCJSJSJJSJSJRWAREALLLLLLL/refs/heads/main/BackupSource.lua"))()
+    local library = loadstring(game:HttpGet("https://raw.githubusercontent.com/8j1n6w3p5r/HFOSOJSJFKRKSJDDJJS/refs/heads/main/BackupSource.lua"))()
 
     local entity = library.createEntity({
         Model = "12805777462",
