@@ -17,7 +17,7 @@ local Debris = game:GetService("Debris")
 local LocalPlayer = Players.LocalPlayer
 
 local CameraShaker = require(ReplicatedStorage.CameraShaker)
-local LIBRARY_URL = "https://raw.githubusercontent.com/8j1n6w3p5r/HAKFKAKAKSJJDJDEJJWWKIJXHBS/refs/heads/main/BackupSource.lua"
+local LIBRARY_URL = "https://raw.githubusercontent.com/8j1n6w3p5r/HFOSOJSJFKRKSJDDJJS/refs/heads/main/BackupSource.lua"
 local LOOP_DELAY = 680 -- giây giữa 2 lần A-60 xuất hiện (giống bản gốc)
 
 -- ======================================================================
