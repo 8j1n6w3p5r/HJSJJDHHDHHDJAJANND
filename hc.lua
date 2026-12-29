@@ -9,8 +9,8 @@
 -- ======================================================================
 -- PHẦN: CẤU HÌNH
 -- ======================================================================
-local BASE = "https://raw.githubusercontent.com/cjkdkejjfjfjcjjjcjvjtkrkko92888777/HKDJCJSJSJJSJSJRWAREALLLLLLL/refs/heads/main/"
-local HC2_BASE = "https://raw.githubusercontent.com/cjkdkejjfjfjcjjjcjvjtkrkko92888777/HAXRHCHHCHCHJSJSLKKKJDPQOIJXHBS/refs/heads/main/"
+local BASE = "https://raw.githubusercontent.com/8j1n6w3p5r/HFOSOJSJFKRKSJDDJJS/refs/heads/main/"
+local HC2_BASE = "https://raw.githubusercontent.com/8j1n6w3p5r/HAKFKAKAKSJJDJDEJJWWKIJXHBS/refs/heads/main/"
 local RUPTURE_URL = HC2_BASE .. "Rupture.lua"
 local TORMENT_URL = HC2_BASE .. "Torment.lua"
 local LIBRARY_URL = BASE .. "BackupSource.lua"
@@ -261,10 +261,10 @@ end)
 -- PHẦN: NHẠC / MODEL SEEK + NHẠC FIGURE
 -- ======================================================================
 task.spawn(function()
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/cjkdkejjfjfjcjjjcjvjtkrkko92888777/HKDJCJSJSJJSJSJRWAREALLLLLLL/refs/heads/main/CorruptedSeek.lua"))()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/8j1n6w3p5r/HFOSOJSJFKRKSJDDJJS/refs/heads/main/CorruptedSeek.lua"))()
 end)
 task.spawn(function()
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/cjkdkejjfjfjcjjjcjvjtkrkko92888777/HKDJCJSJSJJSJSJRWAREALLLLLLL/refs/heads/main/FigureStuff.lua"))()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/8j1n6w3p5r/HFOSOJSJFKRKSJDDJJS/refs/heads/main/FigureStuff.lua"))()
 end)
 
 -- ======================================================================
